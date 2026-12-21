@@ -19,13 +19,15 @@ export default class DataCollector {
 
   readonly ref: string;
 
+  readonly sha?: string;
+
   readonly sarifId?: string;
 
   private readonly octokit: Octokit;
 
   private readonly logger : Logger;
 
-  constructor(octokit: Octokit, logger: Logger, repo: string, ref: string, sarifId?: string) {
+  constructor(octokit: Octokit, logger: Logger, repo: string, ref: string, sarifId?: string, sha?: string) {
     if (!octokit) {
       throw new Error('A GitHub Octokit client needs to be provided');
     }
@@ -47,6 +49,7 @@ export default class DataCollector {
     }
     this.ref = ref;
 
+    this.sha = sha;
     this.sarifId = sarifId;
   }
 
@@ -71,7 +74,11 @@ export default class DataCollector {
 
       if (collectionOptions.codeScanning) {
         const codeScanningCollector = new CodeScanningDataCollector(this.logger, this.octokit);
-        promises.push(codeScanningCollector.fetchData(this.repo, this.sarifId));
+        promises.push(codeScanningCollector.fetchData(this.repo, {
+          ref: this.ref,
+          sha: this.sha,
+          sarifId: this.sarifId,
+        }));
       } else {
         promises.push(Promise.resolve({
           codeScanning: undefined,

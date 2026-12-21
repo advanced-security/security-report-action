@@ -16,6 +16,7 @@ async function run(): Promise<void> {
     const reportGeneratorInputs = {
       repository: getRequiredInputValue('repository'),
       ref: getRequiredInputValue('ref'),
+      sha: getRequiredInputValue('sha'),
       sarifId: core.getInput('sarif_report_id'),
       octokit: octokit,
       outputDirectory: getRequiredInputValue('outputDir'),

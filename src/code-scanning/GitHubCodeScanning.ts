@@ -29,6 +29,7 @@ export type CodeScanningAnalysisFilter = {
   toolName?: string,
   category?: string,
   ref?: string,
+  sha?: string,
   sarifId?: string
 }
 
@@ -241,6 +242,12 @@ function getCodeScanningAnalyses(octokit: Octokit, repo: Repo, filter?: CodeScan
     .then((results: any) => {
       if (filter?.category) {
         return results.filter((analysis: any) => { return analysis.category === filter.category });
+      }
+      return results;
+    })
+    .then((results: CodeScanningAnalysisResultArray) => {
+      if (filter?.sha) {
+        return results.filter(analysis => analysis.commit_sha === filter.sha);
       }
       return results;
     });
