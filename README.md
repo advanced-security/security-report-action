@@ -31,6 +31,7 @@ Using this HTML, it then passes it over to Puppeteer to render this in a headles
 
 * `token`: A GitHub Personal Access Token with access to `repo` scope and `security_events`
 * `outputDir`: The output directory for the PDF reports, defaults to `github.workspace`
+* `browser_path`: An optional path to an installed Chrome/Chromium executable. Setting this skips the default browser download, which otherwise requires network access.
 * `repository`: The repository in `<owner>/<repo_name>` form, defaults to `github.repository`
 * `ref`: The repository branch reference in `ref/heads/main` or for branches short name format e.g. `main`; code scanning analyses are selected only from this ref
 * `sha`: The sha of the HEAD of the `ref`; code scanning analyses are selected only when their commit sha matches this value

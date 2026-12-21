@@ -145,7 +145,7 @@ class ReportGenerator {
             .then(html => {
             return (0, io_1.mkdirP)(config.outputDirectory)
                 .then(() => {
-                return (0, pdfWriter_1.createPDF)(html, path.join(config.outputDirectory, 'summary.pdf'));
+                return (0, pdfWriter_1.createPDF)(html, path.join(config.outputDirectory, 'summary.pdf'), config.browserExecutablePath);
             });
         })
             .catch(err => {
@@ -1139,6 +1139,7 @@ function run() {
                 sarifId: core.getInput('sarif_report_id'),
                 octokit: octokit,
                 outputDirectory: getRequiredInputValue('outputDir'),
+                browserExecutablePath: core.getInput('browser_path') || undefined,
                 templating: {
                     name: core.getInput('report_template') || 'summary'
                 },
@@ -1268,48 +1269,66 @@ const path = __importStar(__nccwpck_require__(71017));
 const fs = __importStar(__nccwpck_require__(57147));
 const browsers = __importStar(__nccwpck_require__(86016));
 const puppeteerCore = __importStar(__nccwpck_require__(44807));
-function createPDF(html, file) {
+const CHROME_BUILD_ID = '124.0.6367.91';
+function createPDF(html, file, browserExecutablePath) {
     return __awaiter(this, void 0, void 0, function* () {
         const cacheDir = path.resolve(path.join('.cache', 'puppeteer'));
-        const installedBrowser = yield browsers.install({
-            browser: browsers.Browser.CHROME,
-            buildId: '124.0.6367.91',
-            cacheDir,
-        });
-        const executablePath = path.join(installedBrowser.path, getChromeLinux64Path());
-        const executableStats = fs.statSync(executablePath);
+        let executablePath;
+        if (browserExecutablePath) {
+            executablePath = path.resolve(browserExecutablePath);
+        }
+        else {
+            try {
+                yield browsers.install({
+                    browser: browsers.Browser.CHROME,
+                    buildId: CHROME_BUILD_ID,
+                    cacheDir,
+                });
+                executablePath = browsers.computeExecutablePath({
+                    browser: browsers.Browser.CHROME,
+                    buildId: CHROME_BUILD_ID,
+                    cacheDir,
+                });
+            }
+            catch (error) {
+                throw new Error(`Unable to install Chrome for PDF generation. Configure the browser_path input with an installed browser executable. ${getErrorMessage(error)}`);
+            }
+        }
+        let executableStats;
+        try {
+            executableStats = fs.statSync(executablePath);
+        }
+        catch (_a) {
+            throw new Error(`Browser executable was not found or could not be accessed at ${executablePath}. Configure the browser_path input.`);
+        }
         if (!executableStats.isFile()) {
-            throw new Error(`Could not find browser executable at ${executablePath}`);
+            throw new Error(`Browser executable is not a file: ${executablePath}`);
         }
         const browser = yield puppeteerCore.launch({
             headless: true,
-            executablePath: executablePath,
-            ignoreDefaultArgs: ["--disable-extensions"],
+            executablePath,
+            ignoreDefaultArgs: ['--disable-extensions'],
             args: [
                 '--no-sandbox',
                 '--disable-setuid-sandbox',
                 '--disable-accelerated-2d-canvas',
-                '--disable-gpu'
-            ]
+                '--disable-gpu',
+            ],
         });
-        return browser.newPage()
-            .then(page => {
-            return page.setContent(html)
-                .then(() => {
-                return page.pdf({ path: file, format: 'A4' });
-            });
-        })
-            .then(() => {
-            return browser.close();
-        })
-            .then(() => {
+        try {
+            const page = yield browser.newPage();
+            yield page.setContent(html);
+            yield page.pdf({ path: file, format: 'A4' });
             return file;
-        });
+        }
+        finally {
+            yield browser.close();
+        }
     });
 }
 exports.createPDF = createPDF;
-function getChromeLinux64Path() {
-    return path.join('chrome-linux64', 'chrome');
+function getErrorMessage(error) {
+    return error instanceof Error ? error.message : String(error);
 }
 
 
@@ -2189,8 +2208,8 @@ class OidcClient {
             const res = yield httpclient
                 .getJson(id_token_url)
                 .catch(error => {
-                throw new Error(`Failed to get ID Token. \n
-        Error Code : ${error.statusCode}\n
+                throw new Error(`Failed to get ID Token. \n 
+        Error Code : ${error.statusCode}\n 
         Error Message: ${error.message}`);
             });
             const id_token = (_a = res.result) === null || _a === void 0 ? void 0 : _a.value;
@@ -8686,7 +8705,7 @@ class QuickJSAsyncContext extends context_1.QuickJSContext {
     /**
      * Asyncified version of [[evalCode]].
      */
-    async evalCodeAsync(code, filename = "eval.js",
+    async evalCodeAsync(code, filename = "eval.js", 
     /** See [[EvalFlags]] for number semantics */
     options) {
         const detectModule = (options === undefined ? 1 : 0);
@@ -9287,7 +9306,7 @@ class QuickJSContext {
      * interrupted, the error will have name `InternalError` and message
      * `interrupted`.
      */
-    evalCode(code, filename = "eval.js",
+    evalCode(code, filename = "eval.js", 
     /**
      * If no options are passed, a heuristic will be used to detect if `code` is
      * an ES module.
@@ -11725,7 +11744,7 @@ exports.isFail = isFail;
     };
     return makeCallback(0);
   };
-
+  
   var _isArray = Array.isArray || function(maybeArray){
     return Object.prototype.toString.call(maybeArray) === '[object Array]';
   };
@@ -13727,7 +13746,7 @@ function default_1(fork) {
         .field("static", Boolean, defaults["false"])
         .field("computed", Boolean, defaults["false"])
         .field("optional", Boolean, defaults["false"])
-        .field("key", or(def("Identifier"), def("StringLiteral"), def("NumericLiteral"),
+        .field("key", or(def("Identifier"), def("StringLiteral"), def("NumericLiteral"), 
     // Only allowed if .computed is true.
     def("Expression")))
         // classMethodOrDeclareMethodCommon
@@ -13920,7 +13939,7 @@ function default_1(fork) {
     or("public", "private", "protected", void 0), defaults["undefined"]);
     // Defined already in es6 and babel-core.
     def("ClassBody")
-        .field("body", [or(def("MethodDefinition"), def("VariableDeclarator"), def("ClassPropertyDefinition"), def("ClassProperty"), def("ClassPrivateProperty"), def("ClassMethod"), def("ClassPrivateMethod"),
+        .field("body", [or(def("MethodDefinition"), def("VariableDeclarator"), def("ClassPropertyDefinition"), def("ClassProperty"), def("ClassPrivateProperty"), def("ClassMethod"), def("ClassPrivateMethod"), 
         // Just need to add these types:
         def("TSDeclareMethod"), TSTypeMember)]);
 }
@@ -20513,7 +20532,7 @@ class CdpTargetManager {
     #handleFrameAttachedEvent(params) {
         const parentBrowsingContext = this.#browsingContextStorage.findContext(params.parentFrameId);
         if (parentBrowsingContext !== undefined) {
-            BrowsingContextImpl_js_1.BrowsingContextImpl.create(params.frameId, params.parentFrameId, parentBrowsingContext.userContext, parentBrowsingContext.cdpTarget, this.#eventManager, this.#browsingContextStorage, this.#realmStorage,
+            BrowsingContextImpl_js_1.BrowsingContextImpl.create(params.frameId, params.parentFrameId, parentBrowsingContext.userContext, parentBrowsingContext.cdpTarget, this.#eventManager, this.#browsingContextStorage, this.#realmStorage, 
             // At this point, we don't know the URL of the frame yet, so it will be updated
             // later.
             'about:blank', undefined, this.#unhandledPromptBehavior, this.#logger);
@@ -20573,7 +20592,7 @@ class CdpTargetManager {
                         ? targetInfo.browserContextId
                         : 'default';
                     // New context.
-                    BrowsingContextImpl_js_1.BrowsingContextImpl.create(targetInfo.targetId, null, userContext, cdpTarget, this.#eventManager, this.#browsingContextStorage, this.#realmStorage,
+                    BrowsingContextImpl_js_1.BrowsingContextImpl.create(targetInfo.targetId, null, userContext, cdpTarget, this.#eventManager, this.#browsingContextStorage, this.#realmStorage, 
                     // Hack: when a new target created, CDP emits targetInfoChanged with an empty
                     // url, and navigates it to about:blank later. When the event is emitted for
                     // an existing target (reconnect), the url is already known, and navigation
@@ -21587,7 +21606,7 @@ class BrowsingContextImpl {
                         };
                         startNodes = startNodes.length > 0 ? startNodes : [document.body];
                         const returnedNodes = startNodes
-                            .map((startNode) =>
+                            .map((startNode) => 
                         // TODO: stop search early if `maxNodeCount` is reached.
                         locateNodesUsingCss(startNode))
                             .flat(1);
@@ -21620,7 +21639,7 @@ class BrowsingContextImpl {
                         };
                         startNodes = startNodes.length > 0 ? startNodes : [document.body];
                         const returnedNodes = startNodes
-                            .map((startNode) =>
+                            .map((startNode) => 
                         // TODO: stop search early if `maxNodeCount` is reached.
                         locateNodesUsingXpath(startNode))
                             .flat(1);
@@ -21652,7 +21671,7 @@ class BrowsingContextImpl {
                             if (node instanceof DocumentFragment ||
                                 node instanceof Document) {
                                 const children = [...node.children];
-                                children.forEach((child) =>
+                                children.forEach((child) => 
                                 // `currentMaxDepth` is not decremented intentionally according to
                                 // https://github.com/w3c/webdriver-bidi/pull/713.
                                 returnedNodes.push(...locateNodesUsingInnerText(child, currentMaxDepth)));
@@ -21686,7 +21705,7 @@ class BrowsingContextImpl {
                                 }
                             }
                             else {
-                                const childNodeMatches =
+                                const childNodeMatches = 
                                 // Don't search deeper if `maxDepth` is reached.
                                 currentMaxDepth <= 0
                                     ? []
@@ -21709,7 +21728,7 @@ class BrowsingContextImpl {
                         // TODO: stop search early if `maxNodeCount` is reached.
                         startNodes = startNodes.length > 0 ? startNodes : [document];
                         const returnedNodes = startNodes
-                            .map((startNode) =>
+                            .map((startNode) => 
                         // TODO: stop search early if `maxNodeCount` is reached.
                         locateNodesUsingInnerText(startNode, maxDepth))
                             .flat(1);
@@ -21746,10 +21765,10 @@ class BrowsingContextImpl {
                     this.#cdpTarget.cdpClient.sendCommand('Accessibility.getRootAXNode'),
                 ]);
                 const bindings = await realm.evaluate(
-                /* expression=*/ '({getAccessibleName, getAccessibleRole})',
-                /* awaitPromise=*/ false, "root" /* Script.ResultOwnership.Root */,
-                /* serializationOptions= */ undefined,
-                /* userActivation=*/ false,
+                /* expression=*/ '({getAccessibleName, getAccessibleRole})', 
+                /* awaitPromise=*/ false, "root" /* Script.ResultOwnership.Root */, 
+                /* serializationOptions= */ undefined, 
+                /* userActivation=*/ false, 
                 /* includeCommandLineApi=*/ true);
                 if (bindings.type !== 'success') {
                     throw new Error('Could not get bindings');
@@ -25142,7 +25161,7 @@ class NetworkRequest {
         });
     }
     #emitEventsIfReady(options = {}) {
-        const requestExtraInfoCompleted =
+        const requestExtraInfoCompleted = 
         // Flush redirects
         options.wasRedirected ||
             options.hasFailed ||
@@ -25153,7 +25172,7 @@ class NetworkRequest {
             // Sometimes there is no extra info and the response
             // is the only place we can find out
             Boolean(this.#response.info && !this.#response.hasExtraInfo);
-        const noInterceptionExpected =
+        const noInterceptionExpected = 
         // We can't intercept data urls from CDP
         this.#isDataUrl() ||
             // Cached requests never hit the network
@@ -27795,7 +27814,7 @@ class EventManager extends EventEmitter_js_1.EventEmitter {
         if (contextId === null) {
             // For global subscriptions, events buffered in each context should be sent back.
             Array.from(this.#eventToContextsMap.get(eventName).keys())
-                .filter((_contextId) =>
+                .filter((_contextId) => 
             // Events without context are already in the result.
             _contextId !== null &&
                 // Events from deleted contexts should not be sent.
@@ -41999,7 +42018,7 @@ return /******/ (function(modules) { // webpackBootstrap
     function isProperty(nodeType, key) {
         return (nodeType === Syntax.ObjectExpression || nodeType === Syntax.ObjectPattern) && 'properties' === key;
     }
-
+  
     function candidateExistsInLeaveList(leavelist, candidate) {
         for (var i = leavelist.length - 1; i >= 0; --i) {
             if (leavelist[i].node === candidate) {
@@ -66446,7 +66465,7 @@ IndexedSourceMapConsumer.prototype.sourceContentFor =
  * and an object is returned with the following properties:
  *
  *   - line: The line number in the generated source, or null.  The
- *     line number is 1-based.
+ *     line number is 1-based. 
  *   - column: The column number in the generated source, or null.
  *     The column number is 0-based.
  */
@@ -71815,7 +71834,7 @@ function unbzip2Stream() {
         }else{
             var bufsize = 100000 * blockSize;
             var buf = new Int32Array(bufsize);
-
+            
             var chunk = [];
             var f = function(b) {
                 chunk.push(b);
@@ -71937,11 +71956,11 @@ module.exports = function bitIterator(nextBuffer) {
 /***/ 12589:
 /***/ ((module) => {
 
-/*
+/* 
   bzip2.js - a small bzip2 decompression implementation
-
+  
   Copyright 2011 by antimatter15 (antimatter15@gmail.com)
-
+  
   Based on micro-bunzip by Rob Landley (rob@landley.net).
 
   Copyright (c) 2011 by antimatter15 (antimatter15@gmail.com).
@@ -71952,10 +71971,10 @@ module.exports = function bitIterator(nextBuffer) {
   the rights to use, copy, modify, merge, publish, distribute, sublicense,
   and/or sell copies of the Software, and to permit persons to whom the
   Software is furnished to do so, subject to the following conditions:
-
+  
   The above copyright notice and this permission notice shall be included
   in all copies or substantial portions of the Software.
-
+  
   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
@@ -71970,7 +71989,7 @@ function Bzip2Error(message) {
     this.stack = (new Error()).stack;
 }
 Bzip2Error.prototype = new Error;
-
+ 
 var message = {
     Error: function(message) {throw new Bzip2Error(message);}
 };
@@ -72069,16 +72088,16 @@ bzip2.array = function(bytes) {
     }
 }
 
-
+    
 bzip2.simple = function(srcbuffer, stream) {
     var bits = bzip2.array(srcbuffer);
     var size = bzip2.header(bits);
     var ret = false;
     var bufsize = 100000 * size;
     var buf = new Int32Array(bufsize);
-
+    
     do {
-        ret = bzip2.decompress(bits, stream, buf, bufsize);
+        ret = bzip2.decompress(bits, stream, buf, bufsize);        
     } while(!ret);
 }
 
@@ -72106,7 +72125,7 @@ bzip2.decompress = function(bits, stream, buf, bufsize, streamCRC) {
     var SYMBOL_RUNB = 1;
     var GROUP_SIZE = 50;
     var crc = 0 ^ (-1);
-
+    
     for(var h = '', i = 0; i < 6; i++) h += bits(8).toString(16);
     if (h == "177245385090") {
       var finalCRC = bits(32)|0;
@@ -72199,12 +72218,12 @@ bzip2.decompress = function(bits, stream, buf, bufsize, streamCRC) {
         base[minLen] = 0;
     }
 
-    for(var i = 0; i < 256; i++) {
+    for(var i = 0; i < 256; i++) { 
         this.mtfSymbol[i] = i;
         this.byteCount[i] = 0;
     }
     var runPos, count, symCount, selector;
-    runPos = count = symCount = selector = 0;
+    runPos = count = symCount = selector = 0;    
     while(true) {
         if (!(symCount--)) {
             symCount = GROUP_SIZE - 1;
@@ -104135,7 +104154,7 @@ async function writePreferences(options) {
         // Create a backup of the preferences file if it already exitsts.
         fs_1.default.promises.access(prefsPath, fs_1.default.constants.F_OK).then(async () => {
             await fs_1.default.promises.copyFile(prefsPath, path_1.default.join(options.path, 'prefs.js.puppeteer'));
-        },
+        }, 
         // Swallow only if file does not exist
         () => { }),
     ]);
@@ -112683,7 +112702,7 @@ async function connectBidiOverCdp(cdp, options) {
         pptrTransport.onmessage(JSON.stringify(message));
     });
     const pptrBiDiConnection = new Connection_js_1.BidiConnection(cdp.url(), pptrTransport, cdp.delay, cdp.timeout);
-    const bidiServer = await BidiMapper.BidiServer.createAndStart(transportBiDi, cdpConnectionAdapter, cdpConnectionAdapter.browserClient(),
+    const bidiServer = await BidiMapper.BidiServer.createAndStart(transportBiDi, cdpConnectionAdapter, cdpConnectionAdapter.browserClient(), 
     /* selfTargetId= */ '', {
         // Override Mapper's `unhandledPromptBehavior` default value of `dismiss` to
         // `ignore`, so that user can handle the prompt instead of just closing it.
@@ -114827,7 +114846,7 @@ let BidiFrame = (() => {
             element.remoteValue(), files);
         }
         async locateNodes(element, locator) {
-            return await this.browsingContext.locateNodes(locator,
+            return await this.browsingContext.locateNodes(locator, 
             // SAFETY: ElementHandles are always remote references.
             [element.remoteValue()]);
         }
@@ -116919,7 +116938,7 @@ class BidiRealm extends Realm_js_1.Realm {
             functionDeclaration = util_js_1.SOURCE_URL_REGEX.test(functionDeclaration)
                 ? functionDeclaration
                 : `${functionDeclaration}\n${sourceUrlComment}\n`;
-            responsePromise = this.realm.callFunction(functionDeclaration,
+            responsePromise = this.realm.callFunction(functionDeclaration, 
             /* awaitPromise= */ true, {
                 // LazyArgs are used only internally and should not affect the order
                 // evaluate calls for the public APIs.
@@ -134628,7 +134647,7 @@ let ScreenRecorder = (() => {
             if (error) {
                 throw error;
             }
-            this.#process = (0, child_process_1.spawn)(path,
+            this.#process = (0, child_process_1.spawn)(path, 
             // See https://trac.ffmpeg.org/wiki/Encode/VP9 for more information on flags.
             [
                 ['-loglevel', 'error'],
@@ -134868,15 +134887,15 @@ const puppeteer = new PuppeteerNode_js_1.PuppeteerNode({
 /**
  * @public
  */
-exports.connect = puppeteer.connect,
+exports.connect = puppeteer.connect, 
 /**
  * @public
  */
-exports.defaultArgs = puppeteer.defaultArgs,
+exports.defaultArgs = puppeteer.defaultArgs, 
 /**
  * @public
  */
-exports.executablePath = puppeteer.executablePath,
+exports.executablePath = puppeteer.executablePath, 
 /**
  * @public
  */
@@ -135198,7 +135217,7 @@ exports.stringifyFunction = stringifyFunction;
 const interpolateFunction = (fn, replacements) => {
     let value = stringifyFunction(fn);
     for (const [name, jsValue] of Object.entries(replacements)) {
-        value = value.replace(new RegExp(`PLACEHOLDER\\(\\s*(?:'${name}'|"${name}")\\s*\\)`, 'g'),
+        value = value.replace(new RegExp(`PLACEHOLDER\\(\\s*(?:'${name}'|"${name}")\\s*\\)`, 'g'), 
         // Wrapping this ensures tersers that accidentally inline PLACEHOLDER calls
         // are still valid. Without, we may get calls like ()=>{...}() which is
         // not valid.
@@ -136365,7 +136384,7 @@ function stringify(listOrNode) {
  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  See the License for the specific language governing permissions and
  limitations under the License.
-
+ 
 
 */
 
@@ -147538,7 +147557,7 @@ module.exports = {"version":"2.1.0"};
 /************************************************************************/
 /******/ 	// The module cache
 /******/ 	var __webpack_module_cache__ = {};
-/******/
+/******/ 	
 /******/ 	// The require function
 /******/ 	function __nccwpck_require__(moduleId) {
 /******/ 		// Check if module is in cache
@@ -147552,7 +147571,7 @@ module.exports = {"version":"2.1.0"};
 /******/ 			loaded: false,
 /******/ 			exports: {}
 /******/ 		};
-/******/
+/******/ 	
 /******/ 		// Execute the module function
 /******/ 		var threw = true;
 /******/ 		try {
@@ -147561,23 +147580,23 @@ module.exports = {"version":"2.1.0"};
 /******/ 		} finally {
 /******/ 			if(threw) delete __webpack_module_cache__[moduleId];
 /******/ 		}
-/******/
+/******/ 	
 /******/ 		// Flag the module as loaded
 /******/ 		module.loaded = true;
-/******/
+/******/ 	
 /******/ 		// Return the exports of the module
 /******/ 		return module.exports;
 /******/ 	}
-/******/
+/******/ 	
 /******/ 	// expose the module cache
 /******/ 	__nccwpck_require__.c = __webpack_module_cache__;
-/******/
+/******/ 	
 /************************************************************************/
 /******/ 	/* webpack/runtime/hasOwnProperty shorthand */
 /******/ 	(() => {
 /******/ 		__nccwpck_require__.o = (obj, prop) => (Object.prototype.hasOwnProperty.call(obj, prop))
 /******/ 	})();
-/******/
+/******/ 	
 /******/ 	/* webpack/runtime/node module decorator */
 /******/ 	(() => {
 /******/ 		__nccwpck_require__.nmd = (module) => {
@@ -147586,19 +147605,19 @@ module.exports = {"version":"2.1.0"};
 /******/ 			return module;
 /******/ 		};
 /******/ 	})();
-/******/
+/******/ 	
 /******/ 	/* webpack/runtime/compat */
-/******/
+/******/ 	
 /******/ 	if (typeof __nccwpck_require__ !== 'undefined') __nccwpck_require__.ab = __dirname + "/";
-/******/
+/******/ 	
 /************************************************************************/
-/******/
+/******/ 	
 /******/ 	// module cache are used so entry inlining is disabled
 /******/ 	// startup
 /******/ 	// Load entry module and return exports
 /******/ 	var __webpack_exports__ = __nccwpck_require__(__nccwpck_require__.s = 94822);
 /******/ 	module.exports = __webpack_exports__;
-/******/
+/******/ 	
 /******/ })()
 ;
 //# sourceMappingURL=index.js.map
