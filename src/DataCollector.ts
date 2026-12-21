@@ -6,6 +6,7 @@ import CodeScanningResults from "./code-scanning/CodeScanningResults";
 import { Logger } from "./logging/Logger";
 import { CodeScanningDataCollector } from "./code-scanning/CodeScanningDataCollector";
 import { SoftwareCompositionDataCollector } from "./dependencies/SoftwareCompositionAnalysisCollector";
+import { SecretScanningDataCollector } from "./secret-scanning/SecretScanningDataCollector";
 
 export type DataCollectionOptions = {
   codeScanning: boolean;
@@ -97,9 +98,17 @@ export default class DataCollector {
         }));
       }
 
+      if (collectionOptions.secretScanning) {
+        const secretScanningCollector = new SecretScanningDataCollector(this.octokit);
+        promises.push(secretScanningCollector.fetchData(this.repo));
+      } else {
+        promises.push(Promise.resolve(undefined));
+      }
+
       return Promise.all(promises).then(results => {
         const codeScanningResults = results[0];
         const scaResults = results[1];
+        const secretScanningResults = results[2];
 
         const data: CollectedData = {
           github: this.repo,
@@ -108,6 +117,7 @@ export default class DataCollector {
           codeScanning: codeScanningResults.codeScanning,
           codeScanningOpen: codeScanningResults.open,
           codeScanningClosed: codeScanningResults.closed,
+          secretScanning: secretScanningResults,
         };
         return new ReportData(data);
       });

@@ -14,8 +14,9 @@ const ReportData_1 = __importDefault(__nccwpck_require__(6302));
 const CodeScanningResults_1 = __importDefault(__nccwpck_require__(87273));
 const CodeScanningDataCollector_1 = __nccwpck_require__(52984);
 const SoftwareCompositionAnalysisCollector_1 = __nccwpck_require__(49468);
+const SecretScanningDataCollector_1 = __nccwpck_require__(28165);
 class DataCollector {
-    constructor(octokit, logger, repo, ref, sarifId) {
+    constructor(octokit, logger, repo, ref, sarifId, sha) {
         if (!octokit) {
             throw new Error('A GitHub Octokit client needs to be provided');
         }
@@ -33,6 +34,7 @@ class DataCollector {
             throw new Error(`A repository ref must be provided`);
         }
         this.ref = ref;
+        this.sha = sha;
         this.sarifId = sarifId;
     }
     getPayload(config) {
@@ -53,7 +55,11 @@ class DataCollector {
             const promises = [];
             if (collectionOptions.codeScanning) {
                 const codeScanningCollector = new CodeScanningDataCollector_1.CodeScanningDataCollector(this.logger, this.octokit);
-                promises.push(codeScanningCollector.fetchData(this.repo, this.sarifId));
+                promises.push(codeScanningCollector.fetchData(this.repo, {
+                    ref: this.ref,
+                    sha: this.sha,
+                    sarifId: this.sarifId,
+                }));
             }
             else {
                 promises.push(Promise.resolve({
@@ -72,9 +78,17 @@ class DataCollector {
                     vulnerabilities: [],
                 }));
             }
+            if (collectionOptions.secretScanning) {
+                const secretScanningCollector = new SecretScanningDataCollector_1.SecretScanningDataCollector(this.octokit);
+                promises.push(secretScanningCollector.fetchData(this.repo));
+            }
+            else {
+                promises.push(Promise.resolve(undefined));
+            }
             return Promise.all(promises).then(results => {
                 const codeScanningResults = results[0];
                 const scaResults = results[1];
+                const secretScanningResults = results[2];
                 const data = {
                     github: this.repo,
                     dependencies: scaResults.dependencies,
@@ -82,6 +96,7 @@ class DataCollector {
                     codeScanning: codeScanningResults.codeScanning,
                     codeScanningOpen: codeScanningResults.open,
                     codeScanningClosed: codeScanningResults.closed,
+                    secretScanning: secretScanningResults,
                 };
                 return new ReportData_1.default(data);
             });
@@ -136,8 +151,8 @@ class ReportGenerator {
     }
     run() {
         const config = this.config;
-        const collector = new DataCollector_1.default(config.octokit, config.logger, config.repository, config.ref, config.sarifId);
-        return collector.getPayload()
+        const collector = new DataCollector_1.default(config.octokit, config.logger, config.repository, config.ref, config.sarifId, config.sha);
+        return collector.getPayload(config.include)
             .then(reportData => {
             const reportTemplate = new Template_1.default(config.templating.directory);
             return reportTemplate.render(reportData.getJSONPayload(), config.templating.name);
@@ -243,13 +258,13 @@ class CodeScanningDataCollector {
         this.logger = logger;
         this.octokit = octokit;
     }
-    fetchData(repo, sarifId) {
-        return this._collectCodeScanningData(repo, sarifId);
+    fetchData(repo, filter) {
+        return this._collectCodeScanningData(repo, filter);
     }
-    _collectCodeScanningData(repo, sarifId) {
+    _collectCodeScanningData(repo, filter) {
         const codeScanning = new GitHubCodeScanning_1.default(this.octokit, this.logger);
         return Promise.all([
-            codeScanning.getLatestAnalysisWithSarifData(repo, { sarifId, toolName: 'CodeQL' }),
+            codeScanning.getLatestAnalysisWithSarifData(repo, Object.assign(Object.assign({}, filter), { toolName: 'CodeQL' })),
             codeScanning.getOpenCodeScanningAlerts(repo),
             codeScanning.getClosedCodeScanningAlerts(repo),
         ]).then(results => {
@@ -466,6 +481,12 @@ function getCodeScanningAnalyses(octokit, repo, filter) {
         .then((results) => {
         if (filter === null || filter === void 0 ? void 0 : filter.category) {
             return results.filter((analysis) => { return analysis.category === filter.category; });
+        }
+        return results;
+    })
+        .then((results) => {
+        if (filter === null || filter === void 0 ? void 0 : filter.sha) {
+            return results.filter(analysis => analysis.commit_sha === filter.sha);
         }
         return results;
     });
@@ -1136,6 +1157,7 @@ function run() {
             const reportGeneratorInputs = {
                 repository: getRequiredInputValue('repository'),
                 ref: getRequiredInputValue('ref'),
+                sha: getRequiredInputValue('sha'),
                 sarifId: core.getInput('sarif_report_id'),
                 octokit: octokit,
                 outputDirectory: getRequiredInputValue('outputDir'),
@@ -1334,6 +1356,57 @@ function getErrorMessage(error) {
 
 /***/ }),
 
+/***/ 28165:
+/***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.SecretScanningDataCollector = void 0;
+class SecretScanningDataCollector {
+    constructor(octokit) {
+        this.octokit = octokit;
+    }
+    fetchData(repo) {
+        const fetchAlerts = (state) => {
+            return this.octokit.paginate('GET /repos/:owner/:repo/secret-scanning/alerts', Object.assign(Object.assign({}, repo), { state, per_page: 100 })).then(alerts => {
+                if (!Array.isArray(alerts)) {
+                    throw new Error(`Failed to retrieve ${state} secret scanning alerts for ${repo.owner}/${repo.repo}`);
+                }
+                return alerts.map(normalizeAlert);
+            });
+        };
+        return Promise.all([fetchAlerts('open'), fetchAlerts('resolved')]).then(([open, resolved]) => ({
+            open,
+            resolved,
+        }));
+    }
+}
+exports.SecretScanningDataCollector = SecretScanningDataCollector;
+function normalizeAlert(alert) {
+    if (typeof alert !== 'object' || alert === null) {
+        throw new Error('Received an invalid secret scanning alert');
+    }
+    const candidate = alert;
+    if ((candidate.state !== 'open' && candidate.state !== 'resolved')
+        || typeof candidate.secret_type_display_name !== 'string'
+        || typeof candidate.html_url !== 'string'
+        || typeof candidate.created_at !== 'string'
+        || (candidate.resolution !== undefined && candidate.resolution !== null && typeof candidate.resolution !== 'string')) {
+        throw new Error('Received an invalid secret scanning alert');
+    }
+    return {
+        state: candidate.state,
+        secret_type_display_name: candidate.secret_type_display_name,
+        html_url: candidate.html_url,
+        created_at: candidate.created_at,
+        resolution: candidate.resolution,
+    };
+}
+
+
+/***/ }),
+
 /***/ 6302:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
@@ -1406,7 +1479,8 @@ class ReportData {
                 rules: this.getCodeScanningRules() || [],
                 cwe: this.getCWECoverage() || {},
                 results: this.getCodeScanSummary(),
-            }
+            },
+            secretScanning: this.getSecretScanningSummary(),
         };
         return data;
     }
@@ -1496,6 +1570,27 @@ class ReportData {
             closed: generateAlertSummary(closed, rules),
         };
         return data;
+    }
+    getSecretScanningSummary() {
+        const alerts = this.data.secretScanning;
+        if (!alerts) {
+            return undefined;
+        }
+        const summarize = (status) => {
+            return alerts[status].map(alert => ({
+                type: alert.secret_type_display_name,
+                state: alert.state,
+                created: alert.created_at,
+                url: alert.html_url,
+                resolution: alert.resolution,
+            }));
+        };
+        const open = summarize('open');
+        const resolved = summarize('resolved');
+        return {
+            open: { total: open.length, alerts: open },
+            resolved: { total: resolved.length, alerts: resolved },
+        };
     }
 }
 exports["default"] = ReportData;

@@ -41,7 +41,7 @@ export default class ReportGenerator {
     const config = this.config;
     const collector = new DataCollector(config.octokit, config.logger, config.repository, config.ref, config.sarifId, config.sha);
 
-    return collector.getPayload()
+    return collector.getPayload(config.include)
       .then(reportData => {
         const reportTemplate = new Template(config.templating.directory);
         return reportTemplate.render(reportData.getJSONPayload(), config.templating.name);
