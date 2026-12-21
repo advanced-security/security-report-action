@@ -1,7 +1,7 @@
 import { Octokit } from "@octokit/rest";
 import { Logger } from "../logging/Logger";
 import { Repo } from "../github";
-import GitHubCodeScanning, { CodeScanningAnalysisWithSarifData } from "./GitHubCodeScanning";
+import GitHubCodeScanning, { CodeScanningAnalysisFilter, CodeScanningAnalysisWithSarifData } from "./GitHubCodeScanning";
 import CodeScanningResults from "./CodeScanningResults";
 
 
@@ -22,15 +22,15 @@ export class CodeScanningDataCollector {
     this.octokit = octokit;
   }
 
-  fetchData(repo: Repo, sarifId?: string): Promise<CodeScanningCollectorResult> {
-    return this._collectCodeScanningData(repo, sarifId);
+  fetchData(repo: Repo, filter?: CodeScanningAnalysisFilter): Promise<CodeScanningCollectorResult> {
+    return this._collectCodeScanningData(repo, filter);
   }
 
-  private _collectCodeScanningData(repo: Repo, sarifId?: string): Promise<CodeScanningCollectorResult> {
+  private _collectCodeScanningData(repo: Repo, filter?: CodeScanningAnalysisFilter): Promise<CodeScanningCollectorResult> {
     const codeScanning = new GitHubCodeScanning(this.octokit, this.logger);
 
     return Promise.all([
-      codeScanning.getLatestAnalysisWithSarifData(repo, { sarifId, toolName: 'CodeQL' }),
+      codeScanning.getLatestAnalysisWithSarifData(repo, { ...filter, toolName: 'CodeQL' }),
       codeScanning.getOpenCodeScanningAlerts(repo),
       codeScanning.getClosedCodeScanningAlerts(repo),
     ]).then(results => {

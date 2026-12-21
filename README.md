@@ -32,8 +32,8 @@ Using this HTML, it then passes it over to Puppeteer to render this in a headles
 * `token`: A GitHub Personal Access Token with access to `repo` scope and `security_events`
 * `outputDir`: The output directory for the PDF reports, defaults to `github.workspace`
 * `repository`: The repository in `<owner>/<repo_name>` form, defaults to `github.repository`
-* `ref`: The repository branch reference in `ref/heads/main` or for branches short name format e.g. `main`
-* `sha`: The sha of the HEAD of the `ref` to fetch the code scanning results for
+* `ref`: The repository branch reference in `ref/heads/main` or for branches short name format e.g. `main`; code scanning analyses are selected only from this ref
+* `sha`: The sha of the HEAD of the `ref`; code scanning analyses are selected only when their commit sha matches this value
 * `sarif_report_id`: An optional id of the SARIF report upload that you want to use for the latest analysis that the report is based off
 * `report_template`: An optional template for the report that you want to generate
 * `include_code_scanning`: An optional flag to disable code scanning lookups, maybe if you report template does not require them. Defaults to `true`

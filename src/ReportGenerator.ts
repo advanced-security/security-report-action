@@ -10,6 +10,7 @@ import { Logger } from './logging/Logger';
 export type ReportGeneratorConfig = {
   repository: string,
   ref: string,
+  sha?: string,
 
   sarifId?: string,
 
@@ -37,7 +38,7 @@ export default class ReportGenerator {
 
   run(): Promise<string> {
     const config = this.config;
-    const collector = new DataCollector(config.octokit, config.logger, config.repository, config.ref, config.sarifId);
+    const collector = new DataCollector(config.octokit, config.logger, config.repository, config.ref, config.sarifId, config.sha);
 
     return collector.getPayload()
       .then(reportData => {
