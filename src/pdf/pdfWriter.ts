@@ -1,10 +1,12 @@
+/// <reference lib="es2022.error" />
+
 import * as path from 'path';
 import * as fs from 'fs';
 
 import * as browsers from '@puppeteer/browsers';
 import * as puppeteerCore from 'puppeteer-core';
 
-const CHROME_BUILD_ID = '124.0.6367.91';
+const CHROME_BUILD_ID = '160.0.8195.19';
 
 export async function createPDF(html: string, file: string, browserExecutablePath?: string): Promise<string> {
   const cacheDir = path.resolve(path.join('.cache', 'puppeteer'));
@@ -26,7 +28,8 @@ export async function createPDF(html: string, file: string, browserExecutablePat
       });
     } catch (error) {
       throw new Error(
-        `Unable to install Chrome for PDF generation. Configure the browser_path input with an installed browser executable. ${getErrorMessage(error)}`
+        `Unable to install Chrome for PDF generation. Configure the browser_path input with an installed browser executable. ${getErrorMessage(error)}`,
+        { cause: error }
       );
     }
   }
