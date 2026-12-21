@@ -16,6 +16,7 @@ export type ReportGeneratorConfig = {
   octokit: Octokit,
 
   outputDirectory: string,
+  browserExecutablePath?: string,
 
   templating: {
     directory?: string,
@@ -47,7 +48,7 @@ export default class ReportGenerator {
       .then(html => {
         return mkdirP(config.outputDirectory)
           .then(() => {
-            return createPDF(html, path.join(config.outputDirectory, 'summary.pdf'));
+            return createPDF(html, path.join(config.outputDirectory, 'summary.pdf'), config.browserExecutablePath);
           });
       })
       .catch(err => {

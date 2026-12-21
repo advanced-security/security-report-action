@@ -19,6 +19,7 @@ async function run(): Promise<void> {
       sarifId: core.getInput('sarif_report_id'),
       octokit: octokit,
       outputDirectory: getRequiredInputValue('outputDir'),
+      browserExecutablePath: core.getInput('browser_path') || undefined,
       templating: {
         name: core.getInput('report_template') || 'summary'
       },
