@@ -16,7 +16,7 @@ const CodeScanningDataCollector_1 = __nccwpck_require__(52984);
 const SoftwareCompositionAnalysisCollector_1 = __nccwpck_require__(49468);
 const SecretScanningDataCollector_1 = __nccwpck_require__(28165);
 class DataCollector {
-    constructor(octokit, logger, repo, ref, sarifId) {
+    constructor(octokit, logger, repo, ref, sarifId, sha) {
         if (!octokit) {
             throw new Error('A GitHub Octokit client needs to be provided');
         }
@@ -34,6 +34,7 @@ class DataCollector {
             throw new Error(`A repository ref must be provided`);
         }
         this.ref = ref;
+        this.sha = sha;
         this.sarifId = sarifId;
     }
     getPayload(config) {
@@ -54,7 +55,11 @@ class DataCollector {
             const promises = [];
             if (collectionOptions.codeScanning) {
                 const codeScanningCollector = new CodeScanningDataCollector_1.CodeScanningDataCollector(this.logger, this.octokit);
-                promises.push(codeScanningCollector.fetchData(this.repo, this.sarifId));
+                promises.push(codeScanningCollector.fetchData(this.repo, {
+                    ref: this.ref,
+                    sha: this.sha,
+                    sarifId: this.sarifId,
+                }));
             }
             else {
                 promises.push(Promise.resolve({
@@ -146,7 +151,7 @@ class ReportGenerator {
     }
     run() {
         const config = this.config;
-        const collector = new DataCollector_1.default(config.octokit, config.logger, config.repository, config.ref, config.sarifId);
+        const collector = new DataCollector_1.default(config.octokit, config.logger, config.repository, config.ref, config.sarifId, config.sha);
         return collector.getPayload(config.include)
             .then(reportData => {
             const reportTemplate = new Template_1.default(config.templating.directory);
@@ -155,7 +160,7 @@ class ReportGenerator {
             .then(html => {
             return (0, io_1.mkdirP)(config.outputDirectory)
                 .then(() => {
-                return (0, pdfWriter_1.createPDF)(html, path.join(config.outputDirectory, 'summary.pdf'));
+                return (0, pdfWriter_1.createPDF)(html, path.join(config.outputDirectory, 'summary.pdf'), config.browserExecutablePath);
             });
         })
             .catch(err => {
@@ -253,13 +258,13 @@ class CodeScanningDataCollector {
         this.logger = logger;
         this.octokit = octokit;
     }
-    fetchData(repo, sarifId) {
-        return this._collectCodeScanningData(repo, sarifId);
+    fetchData(repo, filter) {
+        return this._collectCodeScanningData(repo, filter);
     }
-    _collectCodeScanningData(repo, sarifId) {
+    _collectCodeScanningData(repo, filter) {
         const codeScanning = new GitHubCodeScanning_1.default(this.octokit, this.logger);
         return Promise.all([
-            codeScanning.getLatestAnalysisWithSarifData(repo, { sarifId, toolName: 'CodeQL' }),
+            codeScanning.getLatestAnalysisWithSarifData(repo, Object.assign(Object.assign({}, filter), { toolName: 'CodeQL' })),
             codeScanning.getOpenCodeScanningAlerts(repo),
             codeScanning.getClosedCodeScanningAlerts(repo),
         ]).then(results => {
@@ -476,6 +481,12 @@ function getCodeScanningAnalyses(octokit, repo, filter) {
         .then((results) => {
         if (filter === null || filter === void 0 ? void 0 : filter.category) {
             return results.filter((analysis) => { return analysis.category === filter.category; });
+        }
+        return results;
+    })
+        .then((results) => {
+        if (filter === null || filter === void 0 ? void 0 : filter.sha) {
+            return results.filter(analysis => analysis.commit_sha === filter.sha);
         }
         return results;
     });
@@ -1146,9 +1157,11 @@ function run() {
             const reportGeneratorInputs = {
                 repository: getRequiredInputValue('repository'),
                 ref: getRequiredInputValue('ref'),
+                sha: getRequiredInputValue('sha'),
                 sarifId: core.getInput('sarif_report_id'),
                 octokit: octokit,
                 outputDirectory: getRequiredInputValue('outputDir'),
+                browserExecutablePath: core.getInput('browser_path') || undefined,
                 templating: {
                     name: core.getInput('report_template') || 'summary'
                 },
@@ -1278,48 +1291,66 @@ const path = __importStar(__nccwpck_require__(71017));
 const fs = __importStar(__nccwpck_require__(57147));
 const browsers = __importStar(__nccwpck_require__(86016));
 const puppeteerCore = __importStar(__nccwpck_require__(44807));
-function createPDF(html, file) {
+const CHROME_BUILD_ID = '124.0.6367.91';
+function createPDF(html, file, browserExecutablePath) {
     return __awaiter(this, void 0, void 0, function* () {
         const cacheDir = path.resolve(path.join('.cache', 'puppeteer'));
-        const installedBrowser = yield browsers.install({
-            browser: browsers.Browser.CHROME,
-            buildId: '124.0.6367.91',
-            cacheDir,
-        });
-        const executablePath = path.join(installedBrowser.path, getChromeLinux64Path());
-        const executableStats = fs.statSync(executablePath);
+        let executablePath;
+        if (browserExecutablePath) {
+            executablePath = path.resolve(browserExecutablePath);
+        }
+        else {
+            try {
+                yield browsers.install({
+                    browser: browsers.Browser.CHROME,
+                    buildId: CHROME_BUILD_ID,
+                    cacheDir,
+                });
+                executablePath = browsers.computeExecutablePath({
+                    browser: browsers.Browser.CHROME,
+                    buildId: CHROME_BUILD_ID,
+                    cacheDir,
+                });
+            }
+            catch (error) {
+                throw new Error(`Unable to install Chrome for PDF generation. Configure the browser_path input with an installed browser executable. ${getErrorMessage(error)}`);
+            }
+        }
+        let executableStats;
+        try {
+            executableStats = fs.statSync(executablePath);
+        }
+        catch (_a) {
+            throw new Error(`Browser executable was not found or could not be accessed at ${executablePath}. Configure the browser_path input.`);
+        }
         if (!executableStats.isFile()) {
-            throw new Error(`Could not find browser executable at ${executablePath}`);
+            throw new Error(`Browser executable is not a file: ${executablePath}`);
         }
         const browser = yield puppeteerCore.launch({
             headless: true,
-            executablePath: executablePath,
-            ignoreDefaultArgs: ["--disable-extensions"],
+            executablePath,
+            ignoreDefaultArgs: ['--disable-extensions'],
             args: [
                 '--no-sandbox',
                 '--disable-setuid-sandbox',
                 '--disable-accelerated-2d-canvas',
-                '--disable-gpu'
-            ]
+                '--disable-gpu',
+            ],
         });
-        return browser.newPage()
-            .then(page => {
-            return page.setContent(html)
-                .then(() => {
-                return page.pdf({ path: file, format: 'A4' });
-            });
-        })
-            .then(() => {
-            return browser.close();
-        })
-            .then(() => {
+        try {
+            const page = yield browser.newPage();
+            yield page.setContent(html);
+            yield page.pdf({ path: file, format: 'A4' });
             return file;
-        });
+        }
+        finally {
+            yield browser.close();
+        }
     });
 }
 exports.createPDF = createPDF;
-function getChromeLinux64Path() {
-    return path.join('chrome-linux64', 'chrome');
+function getErrorMessage(error) {
+    return error instanceof Error ? error.message : String(error);
 }
 
 

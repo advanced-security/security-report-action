@@ -10,12 +10,14 @@ import { Logger } from './logging/Logger';
 export type ReportGeneratorConfig = {
   repository: string,
   ref: string,
+  sha?: string,
 
   sarifId?: string,
 
   octokit: Octokit,
 
   outputDirectory: string,
+  browserExecutablePath?: string,
 
   templating: {
     directory?: string,
@@ -37,7 +39,7 @@ export default class ReportGenerator {
 
   run(): Promise<string> {
     const config = this.config;
-    const collector = new DataCollector(config.octokit, config.logger, config.repository, config.ref, config.sarifId);
+    const collector = new DataCollector(config.octokit, config.logger, config.repository, config.ref, config.sarifId, config.sha);
 
     return collector.getPayload(config.include)
       .then(reportData => {
@@ -47,7 +49,7 @@ export default class ReportGenerator {
       .then(html => {
         return mkdirP(config.outputDirectory)
           .then(() => {
-            return createPDF(html, path.join(config.outputDirectory, 'summary.pdf'));
+            return createPDF(html, path.join(config.outputDirectory, 'summary.pdf'), config.browserExecutablePath);
           });
       })
       .catch(err => {
