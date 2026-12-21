@@ -5,6 +5,7 @@ import CodeScanningResults from '../code-scanning/CodeScanningResults';
 import { Repo } from '../github';
 import { GitHubSarifRule, SarifRuleJson } from '../code-scanning/GitHubSarifRule';
 import { CodeScanningAnalysisWithSarifData } from '../code-scanning/GitHubCodeScanning';
+import { SecretScanningAlert } from '../secret-scanning/SecretScanningDataCollector';
 
 
 //TODO might not be valid now
@@ -19,6 +20,10 @@ export type CollectedData = {
   codeScanning?: CodeScanningAnalysisWithSarifData,
   codeScanningOpen?: CodeScanningResults,
   codeScanningClosed?: CodeScanningResults,
+  secretScanning?: {
+    open: SecretScanningAlert[],
+    resolved: SecretScanningAlert[],
+  },
 }
 
 export type JsonPayload = {
@@ -37,7 +42,8 @@ export type JsonPayload = {
     rules: SarifRuleJson[],
     cwe: CWECoverage | {},
     results: CodeScanSummary
-  }
+  },
+  secretScanning?: SecretScanningSummary,
 }
 
 export type DependencySummary = {
@@ -97,4 +103,22 @@ export type CWECoverage = {
 export type CodeScanSummary = {
   open: CodeScanResults,
   closed: CodeScanResults
+}
+
+export type SecretScanningAlertSummary = {
+  type: string,
+  state: 'open' | 'resolved',
+  created: string,
+  url: string,
+  resolution?: string | null,
+}
+
+export type SecretScanningStatusSummary = {
+  total: number,
+  alerts: SecretScanningAlertSummary[],
+}
+
+export type SecretScanningSummary = {
+  open: SecretScanningStatusSummary,
+  resolved: SecretScanningStatusSummary,
 }

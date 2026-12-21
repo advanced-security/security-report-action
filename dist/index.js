@@ -14,6 +14,7 @@ const ReportData_1 = __importDefault(__nccwpck_require__(6302));
 const CodeScanningResults_1 = __importDefault(__nccwpck_require__(87273));
 const CodeScanningDataCollector_1 = __nccwpck_require__(52984);
 const SoftwareCompositionAnalysisCollector_1 = __nccwpck_require__(49468);
+const SecretScanningDataCollector_1 = __nccwpck_require__(28165);
 class DataCollector {
     constructor(octokit, logger, repo, ref, sarifId) {
         if (!octokit) {
@@ -72,9 +73,17 @@ class DataCollector {
                     vulnerabilities: [],
                 }));
             }
+            if (collectionOptions.secretScanning) {
+                const secretScanningCollector = new SecretScanningDataCollector_1.SecretScanningDataCollector(this.octokit);
+                promises.push(secretScanningCollector.fetchData(this.repo));
+            }
+            else {
+                promises.push(Promise.resolve(undefined));
+            }
             return Promise.all(promises).then(results => {
                 const codeScanningResults = results[0];
                 const scaResults = results[1];
+                const secretScanningResults = results[2];
                 const data = {
                     github: this.repo,
                     dependencies: scaResults.dependencies,
@@ -82,6 +91,7 @@ class DataCollector {
                     codeScanning: codeScanningResults.codeScanning,
                     codeScanningOpen: codeScanningResults.open,
                     codeScanningClosed: codeScanningResults.closed,
+                    secretScanning: secretScanningResults,
                 };
                 return new ReportData_1.default(data);
             });
@@ -137,7 +147,7 @@ class ReportGenerator {
     run() {
         const config = this.config;
         const collector = new DataCollector_1.default(config.octokit, config.logger, config.repository, config.ref, config.sarifId);
-        return collector.getPayload()
+        return collector.getPayload(config.include)
             .then(reportData => {
             const reportTemplate = new Template_1.default(config.templating.directory);
             return reportTemplate.render(reportData.getJSONPayload(), config.templating.name);
@@ -1315,6 +1325,57 @@ function getChromeLinux64Path() {
 
 /***/ }),
 
+/***/ 28165:
+/***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.SecretScanningDataCollector = void 0;
+class SecretScanningDataCollector {
+    constructor(octokit) {
+        this.octokit = octokit;
+    }
+    fetchData(repo) {
+        const fetchAlerts = (state) => {
+            return this.octokit.paginate('GET /repos/:owner/:repo/secret-scanning/alerts', Object.assign(Object.assign({}, repo), { state, per_page: 100 })).then(alerts => {
+                if (!Array.isArray(alerts)) {
+                    throw new Error(`Failed to retrieve ${state} secret scanning alerts for ${repo.owner}/${repo.repo}`);
+                }
+                return alerts.map(normalizeAlert);
+            });
+        };
+        return Promise.all([fetchAlerts('open'), fetchAlerts('resolved')]).then(([open, resolved]) => ({
+            open,
+            resolved,
+        }));
+    }
+}
+exports.SecretScanningDataCollector = SecretScanningDataCollector;
+function normalizeAlert(alert) {
+    if (typeof alert !== 'object' || alert === null) {
+        throw new Error('Received an invalid secret scanning alert');
+    }
+    const candidate = alert;
+    if ((candidate.state !== 'open' && candidate.state !== 'resolved')
+        || typeof candidate.secret_type_display_name !== 'string'
+        || typeof candidate.html_url !== 'string'
+        || typeof candidate.created_at !== 'string'
+        || (candidate.resolution !== undefined && candidate.resolution !== null && typeof candidate.resolution !== 'string')) {
+        throw new Error('Received an invalid secret scanning alert');
+    }
+    return {
+        state: candidate.state,
+        secret_type_display_name: candidate.secret_type_display_name,
+        html_url: candidate.html_url,
+        created_at: candidate.created_at,
+        resolution: candidate.resolution,
+    };
+}
+
+
+/***/ }),
+
 /***/ 6302:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
@@ -1387,7 +1448,8 @@ class ReportData {
                 rules: this.getCodeScanningRules() || [],
                 cwe: this.getCWECoverage() || {},
                 results: this.getCodeScanSummary(),
-            }
+            },
+            secretScanning: this.getSecretScanningSummary(),
         };
         return data;
     }
@@ -1477,6 +1539,27 @@ class ReportData {
             closed: generateAlertSummary(closed, rules),
         };
         return data;
+    }
+    getSecretScanningSummary() {
+        const alerts = this.data.secretScanning;
+        if (!alerts) {
+            return undefined;
+        }
+        const summarize = (status) => {
+            return alerts[status].map(alert => ({
+                type: alert.secret_type_display_name,
+                state: alert.state,
+                created: alert.created_at,
+                url: alert.html_url,
+                resolution: alert.resolution,
+            }));
+        };
+        const open = summarize('open');
+        const resolved = summarize('resolved');
+        return {
+            open: { total: open.length, alerts: open },
+            resolved: { total: resolved.length, alerts: resolved },
+        };
     }
 }
 exports["default"] = ReportData;
@@ -2189,8 +2272,8 @@ class OidcClient {
             const res = yield httpclient
                 .getJson(id_token_url)
                 .catch(error => {
-                throw new Error(`Failed to get ID Token. \n
-        Error Code : ${error.statusCode}\n
+                throw new Error(`Failed to get ID Token. \n 
+        Error Code : ${error.statusCode}\n 
         Error Message: ${error.message}`);
             });
             const id_token = (_a = res.result) === null || _a === void 0 ? void 0 : _a.value;
@@ -8686,7 +8769,7 @@ class QuickJSAsyncContext extends context_1.QuickJSContext {
     /**
      * Asyncified version of [[evalCode]].
      */
-    async evalCodeAsync(code, filename = "eval.js",
+    async evalCodeAsync(code, filename = "eval.js", 
     /** See [[EvalFlags]] for number semantics */
     options) {
         const detectModule = (options === undefined ? 1 : 0);
@@ -9287,7 +9370,7 @@ class QuickJSContext {
      * interrupted, the error will have name `InternalError` and message
      * `interrupted`.
      */
-    evalCode(code, filename = "eval.js",
+    evalCode(code, filename = "eval.js", 
     /**
      * If no options are passed, a heuristic will be used to detect if `code` is
      * an ES module.
@@ -11725,7 +11808,7 @@ exports.isFail = isFail;
     };
     return makeCallback(0);
   };
-
+  
   var _isArray = Array.isArray || function(maybeArray){
     return Object.prototype.toString.call(maybeArray) === '[object Array]';
   };
@@ -13727,7 +13810,7 @@ function default_1(fork) {
         .field("static", Boolean, defaults["false"])
         .field("computed", Boolean, defaults["false"])
         .field("optional", Boolean, defaults["false"])
-        .field("key", or(def("Identifier"), def("StringLiteral"), def("NumericLiteral"),
+        .field("key", or(def("Identifier"), def("StringLiteral"), def("NumericLiteral"), 
     // Only allowed if .computed is true.
     def("Expression")))
         // classMethodOrDeclareMethodCommon
@@ -13920,7 +14003,7 @@ function default_1(fork) {
     or("public", "private", "protected", void 0), defaults["undefined"]);
     // Defined already in es6 and babel-core.
     def("ClassBody")
-        .field("body", [or(def("MethodDefinition"), def("VariableDeclarator"), def("ClassPropertyDefinition"), def("ClassProperty"), def("ClassPrivateProperty"), def("ClassMethod"), def("ClassPrivateMethod"),
+        .field("body", [or(def("MethodDefinition"), def("VariableDeclarator"), def("ClassPropertyDefinition"), def("ClassProperty"), def("ClassPrivateProperty"), def("ClassMethod"), def("ClassPrivateMethod"), 
         // Just need to add these types:
         def("TSDeclareMethod"), TSTypeMember)]);
 }
@@ -20513,7 +20596,7 @@ class CdpTargetManager {
     #handleFrameAttachedEvent(params) {
         const parentBrowsingContext = this.#browsingContextStorage.findContext(params.parentFrameId);
         if (parentBrowsingContext !== undefined) {
-            BrowsingContextImpl_js_1.BrowsingContextImpl.create(params.frameId, params.parentFrameId, parentBrowsingContext.userContext, parentBrowsingContext.cdpTarget, this.#eventManager, this.#browsingContextStorage, this.#realmStorage,
+            BrowsingContextImpl_js_1.BrowsingContextImpl.create(params.frameId, params.parentFrameId, parentBrowsingContext.userContext, parentBrowsingContext.cdpTarget, this.#eventManager, this.#browsingContextStorage, this.#realmStorage, 
             // At this point, we don't know the URL of the frame yet, so it will be updated
             // later.
             'about:blank', undefined, this.#unhandledPromptBehavior, this.#logger);
@@ -20573,7 +20656,7 @@ class CdpTargetManager {
                         ? targetInfo.browserContextId
                         : 'default';
                     // New context.
-                    BrowsingContextImpl_js_1.BrowsingContextImpl.create(targetInfo.targetId, null, userContext, cdpTarget, this.#eventManager, this.#browsingContextStorage, this.#realmStorage,
+                    BrowsingContextImpl_js_1.BrowsingContextImpl.create(targetInfo.targetId, null, userContext, cdpTarget, this.#eventManager, this.#browsingContextStorage, this.#realmStorage, 
                     // Hack: when a new target created, CDP emits targetInfoChanged with an empty
                     // url, and navigates it to about:blank later. When the event is emitted for
                     // an existing target (reconnect), the url is already known, and navigation
@@ -21587,7 +21670,7 @@ class BrowsingContextImpl {
                         };
                         startNodes = startNodes.length > 0 ? startNodes : [document.body];
                         const returnedNodes = startNodes
-                            .map((startNode) =>
+                            .map((startNode) => 
                         // TODO: stop search early if `maxNodeCount` is reached.
                         locateNodesUsingCss(startNode))
                             .flat(1);
@@ -21620,7 +21703,7 @@ class BrowsingContextImpl {
                         };
                         startNodes = startNodes.length > 0 ? startNodes : [document.body];
                         const returnedNodes = startNodes
-                            .map((startNode) =>
+                            .map((startNode) => 
                         // TODO: stop search early if `maxNodeCount` is reached.
                         locateNodesUsingXpath(startNode))
                             .flat(1);
@@ -21652,7 +21735,7 @@ class BrowsingContextImpl {
                             if (node instanceof DocumentFragment ||
                                 node instanceof Document) {
                                 const children = [...node.children];
-                                children.forEach((child) =>
+                                children.forEach((child) => 
                                 // `currentMaxDepth` is not decremented intentionally according to
                                 // https://github.com/w3c/webdriver-bidi/pull/713.
                                 returnedNodes.push(...locateNodesUsingInnerText(child, currentMaxDepth)));
@@ -21686,7 +21769,7 @@ class BrowsingContextImpl {
                                 }
                             }
                             else {
-                                const childNodeMatches =
+                                const childNodeMatches = 
                                 // Don't search deeper if `maxDepth` is reached.
                                 currentMaxDepth <= 0
                                     ? []
@@ -21709,7 +21792,7 @@ class BrowsingContextImpl {
                         // TODO: stop search early if `maxNodeCount` is reached.
                         startNodes = startNodes.length > 0 ? startNodes : [document];
                         const returnedNodes = startNodes
-                            .map((startNode) =>
+                            .map((startNode) => 
                         // TODO: stop search early if `maxNodeCount` is reached.
                         locateNodesUsingInnerText(startNode, maxDepth))
                             .flat(1);
@@ -21746,10 +21829,10 @@ class BrowsingContextImpl {
                     this.#cdpTarget.cdpClient.sendCommand('Accessibility.getRootAXNode'),
                 ]);
                 const bindings = await realm.evaluate(
-                /* expression=*/ '({getAccessibleName, getAccessibleRole})',
-                /* awaitPromise=*/ false, "root" /* Script.ResultOwnership.Root */,
-                /* serializationOptions= */ undefined,
-                /* userActivation=*/ false,
+                /* expression=*/ '({getAccessibleName, getAccessibleRole})', 
+                /* awaitPromise=*/ false, "root" /* Script.ResultOwnership.Root */, 
+                /* serializationOptions= */ undefined, 
+                /* userActivation=*/ false, 
                 /* includeCommandLineApi=*/ true);
                 if (bindings.type !== 'success') {
                     throw new Error('Could not get bindings');
@@ -25142,7 +25225,7 @@ class NetworkRequest {
         });
     }
     #emitEventsIfReady(options = {}) {
-        const requestExtraInfoCompleted =
+        const requestExtraInfoCompleted = 
         // Flush redirects
         options.wasRedirected ||
             options.hasFailed ||
@@ -25153,7 +25236,7 @@ class NetworkRequest {
             // Sometimes there is no extra info and the response
             // is the only place we can find out
             Boolean(this.#response.info && !this.#response.hasExtraInfo);
-        const noInterceptionExpected =
+        const noInterceptionExpected = 
         // We can't intercept data urls from CDP
         this.#isDataUrl() ||
             // Cached requests never hit the network
@@ -27795,7 +27878,7 @@ class EventManager extends EventEmitter_js_1.EventEmitter {
         if (contextId === null) {
             // For global subscriptions, events buffered in each context should be sent back.
             Array.from(this.#eventToContextsMap.get(eventName).keys())
-                .filter((_contextId) =>
+                .filter((_contextId) => 
             // Events without context are already in the result.
             _contextId !== null &&
                 // Events from deleted contexts should not be sent.
@@ -41999,7 +42082,7 @@ return /******/ (function(modules) { // webpackBootstrap
     function isProperty(nodeType, key) {
         return (nodeType === Syntax.ObjectExpression || nodeType === Syntax.ObjectPattern) && 'properties' === key;
     }
-
+  
     function candidateExistsInLeaveList(leavelist, candidate) {
         for (var i = leavelist.length - 1; i >= 0; --i) {
             if (leavelist[i].node === candidate) {
@@ -66446,7 +66529,7 @@ IndexedSourceMapConsumer.prototype.sourceContentFor =
  * and an object is returned with the following properties:
  *
  *   - line: The line number in the generated source, or null.  The
- *     line number is 1-based.
+ *     line number is 1-based. 
  *   - column: The column number in the generated source, or null.
  *     The column number is 0-based.
  */
@@ -71815,7 +71898,7 @@ function unbzip2Stream() {
         }else{
             var bufsize = 100000 * blockSize;
             var buf = new Int32Array(bufsize);
-
+            
             var chunk = [];
             var f = function(b) {
                 chunk.push(b);
@@ -71937,11 +72020,11 @@ module.exports = function bitIterator(nextBuffer) {
 /***/ 12589:
 /***/ ((module) => {
 
-/*
+/* 
   bzip2.js - a small bzip2 decompression implementation
-
+  
   Copyright 2011 by antimatter15 (antimatter15@gmail.com)
-
+  
   Based on micro-bunzip by Rob Landley (rob@landley.net).
 
   Copyright (c) 2011 by antimatter15 (antimatter15@gmail.com).
@@ -71952,10 +72035,10 @@ module.exports = function bitIterator(nextBuffer) {
   the rights to use, copy, modify, merge, publish, distribute, sublicense,
   and/or sell copies of the Software, and to permit persons to whom the
   Software is furnished to do so, subject to the following conditions:
-
+  
   The above copyright notice and this permission notice shall be included
   in all copies or substantial portions of the Software.
-
+  
   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
@@ -71970,7 +72053,7 @@ function Bzip2Error(message) {
     this.stack = (new Error()).stack;
 }
 Bzip2Error.prototype = new Error;
-
+ 
 var message = {
     Error: function(message) {throw new Bzip2Error(message);}
 };
@@ -72069,16 +72152,16 @@ bzip2.array = function(bytes) {
     }
 }
 
-
+    
 bzip2.simple = function(srcbuffer, stream) {
     var bits = bzip2.array(srcbuffer);
     var size = bzip2.header(bits);
     var ret = false;
     var bufsize = 100000 * size;
     var buf = new Int32Array(bufsize);
-
+    
     do {
-        ret = bzip2.decompress(bits, stream, buf, bufsize);
+        ret = bzip2.decompress(bits, stream, buf, bufsize);        
     } while(!ret);
 }
 
@@ -72106,7 +72189,7 @@ bzip2.decompress = function(bits, stream, buf, bufsize, streamCRC) {
     var SYMBOL_RUNB = 1;
     var GROUP_SIZE = 50;
     var crc = 0 ^ (-1);
-
+    
     for(var h = '', i = 0; i < 6; i++) h += bits(8).toString(16);
     if (h == "177245385090") {
       var finalCRC = bits(32)|0;
@@ -72199,12 +72282,12 @@ bzip2.decompress = function(bits, stream, buf, bufsize, streamCRC) {
         base[minLen] = 0;
     }
 
-    for(var i = 0; i < 256; i++) {
+    for(var i = 0; i < 256; i++) { 
         this.mtfSymbol[i] = i;
         this.byteCount[i] = 0;
     }
     var runPos, count, symCount, selector;
-    runPos = count = symCount = selector = 0;
+    runPos = count = symCount = selector = 0;    
     while(true) {
         if (!(symCount--)) {
             symCount = GROUP_SIZE - 1;
@@ -104135,7 +104218,7 @@ async function writePreferences(options) {
         // Create a backup of the preferences file if it already exitsts.
         fs_1.default.promises.access(prefsPath, fs_1.default.constants.F_OK).then(async () => {
             await fs_1.default.promises.copyFile(prefsPath, path_1.default.join(options.path, 'prefs.js.puppeteer'));
-        },
+        }, 
         // Swallow only if file does not exist
         () => { }),
     ]);
@@ -112683,7 +112766,7 @@ async function connectBidiOverCdp(cdp, options) {
         pptrTransport.onmessage(JSON.stringify(message));
     });
     const pptrBiDiConnection = new Connection_js_1.BidiConnection(cdp.url(), pptrTransport, cdp.delay, cdp.timeout);
-    const bidiServer = await BidiMapper.BidiServer.createAndStart(transportBiDi, cdpConnectionAdapter, cdpConnectionAdapter.browserClient(),
+    const bidiServer = await BidiMapper.BidiServer.createAndStart(transportBiDi, cdpConnectionAdapter, cdpConnectionAdapter.browserClient(), 
     /* selfTargetId= */ '', {
         // Override Mapper's `unhandledPromptBehavior` default value of `dismiss` to
         // `ignore`, so that user can handle the prompt instead of just closing it.
@@ -114827,7 +114910,7 @@ let BidiFrame = (() => {
             element.remoteValue(), files);
         }
         async locateNodes(element, locator) {
-            return await this.browsingContext.locateNodes(locator,
+            return await this.browsingContext.locateNodes(locator, 
             // SAFETY: ElementHandles are always remote references.
             [element.remoteValue()]);
         }
@@ -116919,7 +117002,7 @@ class BidiRealm extends Realm_js_1.Realm {
             functionDeclaration = util_js_1.SOURCE_URL_REGEX.test(functionDeclaration)
                 ? functionDeclaration
                 : `${functionDeclaration}\n${sourceUrlComment}\n`;
-            responsePromise = this.realm.callFunction(functionDeclaration,
+            responsePromise = this.realm.callFunction(functionDeclaration, 
             /* awaitPromise= */ true, {
                 // LazyArgs are used only internally and should not affect the order
                 // evaluate calls for the public APIs.
@@ -134628,7 +134711,7 @@ let ScreenRecorder = (() => {
             if (error) {
                 throw error;
             }
-            this.#process = (0, child_process_1.spawn)(path,
+            this.#process = (0, child_process_1.spawn)(path, 
             // See https://trac.ffmpeg.org/wiki/Encode/VP9 for more information on flags.
             [
                 ['-loglevel', 'error'],
@@ -134868,15 +134951,15 @@ const puppeteer = new PuppeteerNode_js_1.PuppeteerNode({
 /**
  * @public
  */
-exports.connect = puppeteer.connect,
+exports.connect = puppeteer.connect, 
 /**
  * @public
  */
-exports.defaultArgs = puppeteer.defaultArgs,
+exports.defaultArgs = puppeteer.defaultArgs, 
 /**
  * @public
  */
-exports.executablePath = puppeteer.executablePath,
+exports.executablePath = puppeteer.executablePath, 
 /**
  * @public
  */
@@ -135198,7 +135281,7 @@ exports.stringifyFunction = stringifyFunction;
 const interpolateFunction = (fn, replacements) => {
     let value = stringifyFunction(fn);
     for (const [name, jsValue] of Object.entries(replacements)) {
-        value = value.replace(new RegExp(`PLACEHOLDER\\(\\s*(?:'${name}'|"${name}")\\s*\\)`, 'g'),
+        value = value.replace(new RegExp(`PLACEHOLDER\\(\\s*(?:'${name}'|"${name}")\\s*\\)`, 'g'), 
         // Wrapping this ensures tersers that accidentally inline PLACEHOLDER calls
         // are still valid. Without, we may get calls like ()=>{...}() which is
         // not valid.
@@ -136365,7 +136448,7 @@ function stringify(listOrNode) {
  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  See the License for the specific language governing permissions and
  limitations under the License.
-
+ 
 
 */
 
@@ -147538,7 +147621,7 @@ module.exports = {"version":"2.1.0"};
 /************************************************************************/
 /******/ 	// The module cache
 /******/ 	var __webpack_module_cache__ = {};
-/******/
+/******/ 	
 /******/ 	// The require function
 /******/ 	function __nccwpck_require__(moduleId) {
 /******/ 		// Check if module is in cache
@@ -147552,7 +147635,7 @@ module.exports = {"version":"2.1.0"};
 /******/ 			loaded: false,
 /******/ 			exports: {}
 /******/ 		};
-/******/
+/******/ 	
 /******/ 		// Execute the module function
 /******/ 		var threw = true;
 /******/ 		try {
@@ -147561,23 +147644,23 @@ module.exports = {"version":"2.1.0"};
 /******/ 		} finally {
 /******/ 			if(threw) delete __webpack_module_cache__[moduleId];
 /******/ 		}
-/******/
+/******/ 	
 /******/ 		// Flag the module as loaded
 /******/ 		module.loaded = true;
-/******/
+/******/ 	
 /******/ 		// Return the exports of the module
 /******/ 		return module.exports;
 /******/ 	}
-/******/
+/******/ 	
 /******/ 	// expose the module cache
 /******/ 	__nccwpck_require__.c = __webpack_module_cache__;
-/******/
+/******/ 	
 /************************************************************************/
 /******/ 	/* webpack/runtime/hasOwnProperty shorthand */
 /******/ 	(() => {
 /******/ 		__nccwpck_require__.o = (obj, prop) => (Object.prototype.hasOwnProperty.call(obj, prop))
 /******/ 	})();
-/******/
+/******/ 	
 /******/ 	/* webpack/runtime/node module decorator */
 /******/ 	(() => {
 /******/ 		__nccwpck_require__.nmd = (module) => {
@@ -147586,19 +147669,19 @@ module.exports = {"version":"2.1.0"};
 /******/ 			return module;
 /******/ 		};
 /******/ 	})();
-/******/
+/******/ 	
 /******/ 	/* webpack/runtime/compat */
-/******/
+/******/ 	
 /******/ 	if (typeof __nccwpck_require__ !== 'undefined') __nccwpck_require__.ab = __dirname + "/";
-/******/
+/******/ 	
 /************************************************************************/
-/******/
+/******/ 	
 /******/ 	// module cache are used so entry inlining is disabled
 /******/ 	// startup
 /******/ 	// Load entry module and return exports
 /******/ 	var __webpack_exports__ = __nccwpck_require__(__nccwpck_require__.s = 94822);
 /******/ 	module.exports = __webpack_exports__;
-/******/
+/******/ 	
 /******/ })()
 ;
 //# sourceMappingURL=index.js.map
