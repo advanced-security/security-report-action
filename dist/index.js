@@ -1032,7 +1032,6 @@ function getOctokit(token, baseUrl, logger) {
     const octokitOptions = {
         baseUrl: baseUrl,
         auth: token,
-        log: console,
     };
     const proxyBackedFetch = getProxyAgent(logger, baseUrl);
     if (proxyBackedFetch) {
