@@ -12,6 +12,10 @@ inputs:
     required: true
     default: ${{ github.workspace }}
 
+  browser_path:
+    description: Optional path to an installed Chrome/Chromium executable. When set, the action will not download a browser.
+    required: false
+
   repository:
     description: Repository name with owner. For example, peter-murray/github-security-report
     required: true

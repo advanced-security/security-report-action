@@ -6,6 +6,7 @@ import CodeScanningResults from "./code-scanning/CodeScanningResults";
 import { Logger } from "./logging/Logger";
 import { CodeScanningDataCollector } from "./code-scanning/CodeScanningDataCollector";
 import { SoftwareCompositionDataCollector } from "./dependencies/SoftwareCompositionAnalysisCollector";
+import { SecretScanningDataCollector } from "./secret-scanning/SecretScanningDataCollector";
 
 export type DataCollectionOptions = {
   codeScanning: boolean;
@@ -19,13 +20,15 @@ export default class DataCollector {
 
   readonly ref: string;
 
+  readonly sha?: string;
+
   readonly sarifId?: string;
 
   private readonly octokit: Octokit;
 
   private readonly logger : Logger;
 
-  constructor(octokit: Octokit, logger: Logger, repo: string, ref: string, sarifId?: string) {
+  constructor(octokit: Octokit, logger: Logger, repo: string, ref: string, sarifId?: string, sha?: string) {
     if (!octokit) {
       throw new Error('A GitHub Octokit client needs to be provided');
     }
@@ -47,6 +50,7 @@ export default class DataCollector {
     }
     this.ref = ref;
 
+    this.sha = sha;
     this.sarifId = sarifId;
   }
 
@@ -71,7 +75,11 @@ export default class DataCollector {
 
       if (collectionOptions.codeScanning) {
         const codeScanningCollector = new CodeScanningDataCollector(this.logger, this.octokit);
-        promises.push(codeScanningCollector.fetchData(this.repo, this.sarifId));
+        promises.push(codeScanningCollector.fetchData(this.repo, {
+          ref: this.ref,
+          sha: this.sha,
+          sarifId: this.sarifId,
+        }));
       } else {
         promises.push(Promise.resolve({
           codeScanning: undefined,
@@ -90,9 +98,17 @@ export default class DataCollector {
         }));
       }
 
+      if (collectionOptions.secretScanning) {
+        const secretScanningCollector = new SecretScanningDataCollector(this.octokit);
+        promises.push(secretScanningCollector.fetchData(this.repo));
+      } else {
+        promises.push(Promise.resolve(undefined));
+      }
+
       return Promise.all(promises).then(results => {
         const codeScanningResults = results[0];
         const scaResults = results[1];
+        const secretScanningResults = results[2];
 
         const data: CollectedData = {
           github: this.repo,
@@ -101,6 +117,7 @@ export default class DataCollector {
           codeScanning: codeScanningResults.codeScanning,
           codeScanningOpen: codeScanningResults.open,
           codeScanningClosed: codeScanningResults.closed,
+          secretScanning: secretScanningResults,
         };
         return new ReportData(data);
       });

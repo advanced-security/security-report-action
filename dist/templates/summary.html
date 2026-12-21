@@ -180,6 +180,7 @@
           </div>
         </div>
         {% endif %}
+
       </div>
 
       <div class="col mb-4">
@@ -203,7 +204,48 @@
           </div>
         </div>
         {% endif %}
+
       </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if secretScanning %}
+  <div class="secret-scanning section mt-4">
+    <div class="row mb-3">
+      <div class="col">
+        <h2 class="section-header border-bottom">Secret Scanning</h2>
+      </div>
+    </div>
+
+    <div class="row row-cols-1 row-cols-md-2 mb-3">
+      {% for status, summary in secretScanning %}
+      <div class="col mb-4">
+        <div class="card">
+          <div class="card-header">
+            <h5 class="float-left">{{ status | capitalize }} Alerts</h5>
+            <h5><span class="badge badge-light float-right">{{ summary.total }}</span></h5>
+          </div>
+          <div class="card-body">
+            {% if summary.total > 0 %}
+            <ul class="list-unstyled mb-0">
+              {% for alert in summary.alerts %}
+              <li class="mb-2">
+                <a href="{{ alert.url }}">{{ alert.type }}</a>
+                <span class="text-muted"> - {{ alert.created }}</span>
+                {% if alert.resolution %}
+                <span class="text-muted">({{ alert.resolution }})</span>
+                {% endif %}
+              </li>
+              {% endfor %}
+            </ul>
+            {% else %}
+            No {{ status }} alerts.
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      {% endfor %}
     </div>
   </div>
   {% endif %}

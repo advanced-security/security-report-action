@@ -1,51 +1,71 @@
+/// <reference lib="es2022.error" />
+
 import * as path from 'path';
 import * as fs from 'fs';
 
 import * as browsers from '@puppeteer/browsers';
 import * as puppeteerCore from 'puppeteer-core';
 
-export async function createPDF(html: string, file: string): Promise<string> {
+const CHROME_BUILD_ID = '124.0.6367.91';
+
+export async function createPDF(html: string, file: string, browserExecutablePath?: string): Promise<string> {
   const cacheDir = path.resolve(path.join('.cache', 'puppeteer'));
+  let executablePath: string;
 
-  const installedBrowser = await browsers.install({
-    browser: browsers.Browser.CHROME,
-    buildId: '124.0.6367.91',
-    cacheDir,
-  });
+  if (browserExecutablePath) {
+    executablePath = path.resolve(browserExecutablePath);
+  } else {
+    try {
+      await browsers.install({
+        browser: browsers.Browser.CHROME,
+        buildId: CHROME_BUILD_ID,
+        cacheDir,
+      });
+      executablePath = browsers.computeExecutablePath({
+        browser: browsers.Browser.CHROME,
+        buildId: CHROME_BUILD_ID,
+        cacheDir,
+      });
+    } catch (error) {
+      throw new Error(
+        `Unable to install Chrome for PDF generation. Configure the browser_path input with an installed browser executable. ${getErrorMessage(error)}`,
+        { cause: error }
+      );
+    }
+  }
 
-  const executablePath = path.join(installedBrowser.path, getChromeLinux64Path());
-  const executableStats = fs.statSync(executablePath);
+  let executableStats: fs.Stats;
+  try {
+    executableStats = fs.statSync(executablePath);
+  } catch {
+    throw new Error(`Browser executable was not found or could not be accessed at ${executablePath}. Configure the browser_path input.`);
+  }
   if (!executableStats.isFile()) {
-    throw new Error(`Could not find browser executable at ${executablePath}`);
+    throw new Error(`Browser executable is not a file: ${executablePath}`);
   }
 
   const browser = await puppeteerCore.launch({
     headless: true,
-    executablePath: executablePath,
-    ignoreDefaultArgs: ["--disable-extensions"],
+    executablePath,
+    ignoreDefaultArgs: ['--disable-extensions'],
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',
       '--disable-accelerated-2d-canvas',
-      '--disable-gpu'
-    ]
+      '--disable-gpu',
+    ],
   });
 
-  return browser.newPage()
-    .then(page => {
-      return page.setContent(html)
-        .then(() => {
-          return page.pdf({ path: file, format: 'A4' })
-        });
-    })
-    .then(() => {
-      return browser.close();
-    })
-    .then(() => {
-      return file;
-    });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html);
+    await page.pdf({ path: file, format: 'A4' });
+    return file;
+  } finally {
+    await browser.close();
+  }
 }
 
-function getChromeLinux64Path() {
-  return path.join('chrome-linux64', 'chrome');
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

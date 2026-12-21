@@ -14,8 +14,9 @@ const ReportData_1 = __importDefault(__nccwpck_require__(2256));
 const CodeScanningResults_1 = __importDefault(__nccwpck_require__(4316));
 const CodeScanningDataCollector_1 = __nccwpck_require__(3925);
 const SoftwareCompositionAnalysisCollector_1 = __nccwpck_require__(488);
+const SecretScanningDataCollector_1 = __nccwpck_require__(97);
 class DataCollector {
-    constructor(octokit, logger, repo, ref, sarifId) {
+    constructor(octokit, logger, repo, ref, sarifId, sha) {
         if (!octokit) {
             throw new Error('A GitHub Octokit client needs to be provided');
         }
@@ -33,6 +34,7 @@ class DataCollector {
             throw new Error(`A repository ref must be provided`);
         }
         this.ref = ref;
+        this.sha = sha;
         this.sarifId = sarifId;
     }
     getPayload(config) {
@@ -53,7 +55,11 @@ class DataCollector {
             const promises = [];
             if (collectionOptions.codeScanning) {
                 const codeScanningCollector = new CodeScanningDataCollector_1.CodeScanningDataCollector(this.logger, this.octokit);
-                promises.push(codeScanningCollector.fetchData(this.repo, this.sarifId));
+                promises.push(codeScanningCollector.fetchData(this.repo, {
+                    ref: this.ref,
+                    sha: this.sha,
+                    sarifId: this.sarifId,
+                }));
             }
             else {
                 promises.push(Promise.resolve({
@@ -72,9 +78,17 @@ class DataCollector {
                     vulnerabilities: [],
                 }));
             }
+            if (collectionOptions.secretScanning) {
+                const secretScanningCollector = new SecretScanningDataCollector_1.SecretScanningDataCollector(this.octokit);
+                promises.push(secretScanningCollector.fetchData(this.repo));
+            }
+            else {
+                promises.push(Promise.resolve(undefined));
+            }
             return Promise.all(promises).then(results => {
                 const codeScanningResults = results[0];
                 const scaResults = results[1];
+                const secretScanningResults = results[2];
                 const data = {
                     github: this.repo,
                     dependencies: scaResults.dependencies,
@@ -82,6 +96,7 @@ class DataCollector {
                     codeScanning: codeScanningResults.codeScanning,
                     codeScanningOpen: codeScanningResults.open,
                     codeScanningClosed: codeScanningResults.closed,
+                    secretScanning: secretScanningResults,
                 };
                 return new ReportData_1.default(data);
             });
@@ -136,8 +151,8 @@ class ReportGenerator {
     }
     run() {
         const config = this.config;
-        const collector = new DataCollector_1.default(config.octokit, config.logger, config.repository, config.ref, config.sarifId);
-        return collector.getPayload()
+        const collector = new DataCollector_1.default(config.octokit, config.logger, config.repository, config.ref, config.sarifId, config.sha);
+        return collector.getPayload(config.include)
             .then(reportData => {
             const reportTemplate = new Template_1.default(config.templating.directory);
             return reportTemplate.render(reportData.getJSONPayload(), config.templating.name);
@@ -145,7 +160,7 @@ class ReportGenerator {
             .then(html => {
             return (0, io_1.mkdirP)(config.outputDirectory)
                 .then(() => {
-                return (0, pdfWriter_1.createPDF)(html, path.join(config.outputDirectory, 'summary.pdf'));
+                return (0, pdfWriter_1.createPDF)(html, path.join(config.outputDirectory, 'summary.pdf'), config.browserExecutablePath);
             });
         })
             .catch(err => {
@@ -243,13 +258,13 @@ class CodeScanningDataCollector {
         this.logger = logger;
         this.octokit = octokit;
     }
-    fetchData(repo, sarifId) {
-        return this._collectCodeScanningData(repo, sarifId);
+    fetchData(repo, filter) {
+        return this._collectCodeScanningData(repo, filter);
     }
-    _collectCodeScanningData(repo, sarifId) {
+    _collectCodeScanningData(repo, filter) {
         const codeScanning = new GitHubCodeScanning_1.default(this.octokit, this.logger);
         return Promise.all([
-            codeScanning.getLatestAnalysisWithSarifData(repo, { sarifId, toolName: 'CodeQL' }),
+            codeScanning.getLatestAnalysisWithSarifData(repo, Object.assign(Object.assign({}, filter), { toolName: 'CodeQL' })),
             codeScanning.getOpenCodeScanningAlerts(repo),
             codeScanning.getClosedCodeScanningAlerts(repo),
         ]).then(results => {
@@ -466,6 +481,12 @@ function getCodeScanningAnalyses(octokit, repo, filter) {
         .then((results) => {
         if (filter === null || filter === void 0 ? void 0 : filter.category) {
             return results.filter((analysis) => { return analysis.category === filter.category; });
+        }
+        return results;
+    })
+        .then((results) => {
+        if (filter === null || filter === void 0 ? void 0 : filter.sha) {
+            return results.filter(analysis => analysis.commit_sha === filter.sha);
         }
         return results;
     });
@@ -1136,9 +1157,11 @@ function run() {
             const reportGeneratorInputs = {
                 repository: getRequiredInputValue('repository'),
                 ref: getRequiredInputValue('ref'),
+                sha: getRequiredInputValue('sha'),
                 sarifId: core.getInput('sarif_report_id'),
                 octokit: octokit,
                 outputDirectory: getRequiredInputValue('outputDir'),
+                browserExecutablePath: core.getInput('browser_path') || undefined,
                 templating: {
                     name: core.getInput('report_template') || 'summary'
                 },
@@ -1230,6 +1253,7 @@ exports.ActionsLogger = ActionsLogger;
 
 "use strict";
 
+/// <reference lib="es2022.error" />
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
     if (k2 === undefined) k2 = k;
     var desc = Object.getOwnPropertyDescriptor(m, k);
@@ -1268,48 +1292,117 @@ const path = __importStar(__nccwpck_require__(6928));
 const fs = __importStar(__nccwpck_require__(9896));
 const browsers = __importStar(__nccwpck_require__(5461));
 const puppeteerCore = __importStar(__nccwpck_require__(7997));
-function createPDF(html, file) {
+const CHROME_BUILD_ID = '124.0.6367.91';
+function createPDF(html, file, browserExecutablePath) {
     return __awaiter(this, void 0, void 0, function* () {
         const cacheDir = path.resolve(path.join('.cache', 'puppeteer'));
-        const installedBrowser = yield browsers.install({
-            browser: browsers.Browser.CHROME,
-            buildId: '124.0.6367.91',
-            cacheDir,
-        });
-        const executablePath = path.join(installedBrowser.path, getChromeLinux64Path());
-        const executableStats = fs.statSync(executablePath);
+        let executablePath;
+        if (browserExecutablePath) {
+            executablePath = path.resolve(browserExecutablePath);
+        }
+        else {
+            try {
+                yield browsers.install({
+                    browser: browsers.Browser.CHROME,
+                    buildId: CHROME_BUILD_ID,
+                    cacheDir,
+                });
+                executablePath = browsers.computeExecutablePath({
+                    browser: browsers.Browser.CHROME,
+                    buildId: CHROME_BUILD_ID,
+                    cacheDir,
+                });
+            }
+            catch (error) {
+                throw new Error(`Unable to install Chrome for PDF generation. Configure the browser_path input with an installed browser executable. ${getErrorMessage(error)}`, { cause: error });
+            }
+        }
+        let executableStats;
+        try {
+            executableStats = fs.statSync(executablePath);
+        }
+        catch (_a) {
+            throw new Error(`Browser executable was not found or could not be accessed at ${executablePath}. Configure the browser_path input.`);
+        }
         if (!executableStats.isFile()) {
-            throw new Error(`Could not find browser executable at ${executablePath}`);
+            throw new Error(`Browser executable is not a file: ${executablePath}`);
         }
         const browser = yield puppeteerCore.launch({
             headless: true,
-            executablePath: executablePath,
-            ignoreDefaultArgs: ["--disable-extensions"],
+            executablePath,
+            ignoreDefaultArgs: ['--disable-extensions'],
             args: [
                 '--no-sandbox',
                 '--disable-setuid-sandbox',
                 '--disable-accelerated-2d-canvas',
-                '--disable-gpu'
-            ]
+                '--disable-gpu',
+            ],
         });
-        return browser.newPage()
-            .then(page => {
-            return page.setContent(html)
-                .then(() => {
-                return page.pdf({ path: file, format: 'A4' });
-            });
-        })
-            .then(() => {
-            return browser.close();
-        })
-            .then(() => {
+        try {
+            const page = yield browser.newPage();
+            yield page.setContent(html);
+            yield page.pdf({ path: file, format: 'A4' });
             return file;
-        });
+        }
+        finally {
+            yield browser.close();
+        }
     });
 }
 exports.createPDF = createPDF;
-function getChromeLinux64Path() {
-    return path.join('chrome-linux64', 'chrome');
+function getErrorMessage(error) {
+    return error instanceof Error ? error.message : String(error);
+}
+
+
+/***/ },
+
+/***/ 97
+(__unused_webpack_module, exports) {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.SecretScanningDataCollector = void 0;
+class SecretScanningDataCollector {
+    constructor(octokit) {
+        this.octokit = octokit;
+    }
+    fetchData(repo) {
+        const fetchAlerts = (state) => {
+            return this.octokit.paginate('GET /repos/:owner/:repo/secret-scanning/alerts', Object.assign(Object.assign({}, repo), { state, per_page: 100 })).then(alerts => {
+                if (!Array.isArray(alerts)) {
+                    throw new Error(`Failed to retrieve ${state} secret scanning alerts for ${repo.owner}/${repo.repo}`);
+                }
+                return alerts.map(normalizeAlert);
+            });
+        };
+        return Promise.all([fetchAlerts('open'), fetchAlerts('resolved')]).then(([open, resolved]) => ({
+            open,
+            resolved,
+        }));
+    }
+}
+exports.SecretScanningDataCollector = SecretScanningDataCollector;
+function normalizeAlert(alert) {
+    if (typeof alert !== 'object' || alert === null) {
+        throw new Error('Received an invalid secret scanning alert');
+    }
+    const candidate = alert;
+    if ((candidate.state !== 'open' && candidate.state !== 'resolved')
+        || typeof candidate.secret_type_display_name !== 'string'
+        || typeof candidate.html_url !== 'string'
+        || typeof candidate.created_at !== 'string'
+        || (candidate.resolution !== undefined && candidate.resolution !== null && typeof candidate.resolution !== 'string')) {
+        throw new Error('Received an invalid secret scanning alert');
+    }
+    return {
+        state: candidate.state,
+        secret_type_display_name: candidate.secret_type_display_name,
+        html_url: candidate.html_url,
+        created_at: candidate.created_at,
+        resolution: candidate.resolution,
+    };
 }
 
 
@@ -1387,7 +1480,8 @@ class ReportData {
                 rules: this.getCodeScanningRules() || [],
                 cwe: this.getCWECoverage() || {},
                 results: this.getCodeScanSummary(),
-            }
+            },
+            secretScanning: this.getSecretScanningSummary(),
         };
         return data;
     }
@@ -1477,6 +1571,27 @@ class ReportData {
             closed: generateAlertSummary(closed, rules),
         };
         return data;
+    }
+    getSecretScanningSummary() {
+        const alerts = this.data.secretScanning;
+        if (!alerts) {
+            return undefined;
+        }
+        const summarize = (status) => {
+            return alerts[status].map(alert => ({
+                type: alert.secret_type_display_name,
+                state: alert.state,
+                created: alert.created_at,
+                url: alert.html_url,
+                resolution: alert.resolution,
+            }));
+        };
+        const open = summarize('open');
+        const resolved = summarize('resolved');
+        return {
+            open: { total: open.length, alerts: open },
+            resolved: { total: resolved.length, alerts: resolved },
+        };
     }
 }
 exports["default"] = ReportData;

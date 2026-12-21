@@ -11,7 +11,9 @@ import {
   DependencySummary,
   JsonPayload, Manifest,
   ServerityToVulnerabilities,
-  SeverityToAlertSummary
+  SeverityToAlertSummary,
+  SecretScanningAlertSummary,
+  SecretScanningSummary,
 } from './ReportTypes';
 import { Repo } from '../github';
 import { GitHubSarifReport } from '../code-scanning/GitHubSarifReport';
@@ -94,7 +96,8 @@ export default class ReportData {
         rules: this.getCodeScanningRules() || [],
         cwe: this.getCWECoverage() || {},
         results: this.getCodeScanSummary(),
-      }
+      },
+      secretScanning: this.getSecretScanningSummary(),
     };
     return data;
   }
@@ -212,6 +215,30 @@ export default class ReportData {
     };
 
     return data;
+  }
+
+  getSecretScanningSummary(): SecretScanningSummary | undefined {
+    const alerts = this.data.secretScanning;
+    if (!alerts) {
+      return undefined;
+    }
+
+    const summarize = (status: 'open' | 'resolved'): SecretScanningAlertSummary[] => {
+      return alerts[status].map(alert => ({
+        type: alert.secret_type_display_name,
+        state: alert.state,
+        created: alert.created_at,
+        url: alert.html_url,
+        resolution: alert.resolution,
+      }));
+    };
+    const open = summarize('open');
+    const resolved = summarize('resolved');
+
+    return {
+      open: { total: open.length, alerts: open },
+      resolved: { total: resolved.length, alerts: resolved },
+    };
   }
 }
 
