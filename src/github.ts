@@ -14,7 +14,6 @@ export function getOctokit(token: string, baseUrl: string, logger: Logger): Octo
   const octokitOptions = {
     baseUrl: baseUrl,
     auth: token,
-    log: console,
   };
 
   const proxyBackedFetch = getProxyAgent(logger, baseUrl);
