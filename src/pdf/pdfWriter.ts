@@ -6,7 +6,7 @@ import * as fs from 'fs';
 import * as browsers from '@puppeteer/browsers';
 import * as puppeteerCore from 'puppeteer-core';
 
-const CHROME_BUILD_ID = '124.0.6367.91';
+const CHROME_BUILD_ID = '160.0.8195.19';
 
 export async function createPDF(html: string, file: string, browserExecutablePath?: string): Promise<string> {
   const cacheDir = path.resolve(path.join('.cache', 'puppeteer'));

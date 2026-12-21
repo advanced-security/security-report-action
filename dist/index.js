@@ -1292,7 +1292,7 @@ const path = __importStar(__nccwpck_require__(6928));
 const fs = __importStar(__nccwpck_require__(9896));
 const browsers = __importStar(__nccwpck_require__(5461));
 const puppeteerCore = __importStar(__nccwpck_require__(7997));
-const CHROME_BUILD_ID = '124.0.6367.91';
+const CHROME_BUILD_ID = '160.0.8195.19';
 function createPDF(html, file, browserExecutablePath) {
     return __awaiter(this, void 0, void 0, function* () {
         const cacheDir = path.resolve(path.join('.cache', 'puppeteer'));
@@ -67245,6 +67245,14 @@ module.exports = require("crypto");
 
 /***/ },
 
+/***/ 2250
+(module) {
+
+"use strict";
+module.exports = require("dns");
+
+/***/ },
+
 /***/ 3167
 (module) {
 
@@ -67266,6 +67274,14 @@ module.exports = require("events");
 
 "use strict";
 module.exports = require("fs");
+
+/***/ },
+
+/***/ 1943
+(module) {
+
+"use strict";
+module.exports = require("fs/promises");
 
 /***/ },
 
@@ -67581,6 +67597,14 @@ module.exports = require("tls");
 
 /***/ },
 
+/***/ 2018
+(module) {
+
+"use strict";
+module.exports = require("tty");
+
+/***/ },
+
 /***/ 7016
 (module) {
 
@@ -67698,7 +67722,7 @@ async function httpRequest(url, method, response, keepAlive = true) {
 async function httpRequestWithRedirects(url, method, response, keepAlive, redirectCount) {
     let agent;
     try {
-        const { ProxyAgent } = await __nccwpck_require__.e(/* import() */ 371).then(__nccwpck_require__.t.bind(__nccwpck_require__, 3371, 19));
+        const { ProxyAgent } = await __nccwpck_require__.e(/* import() */ 269).then(__nccwpck_require__.bind(__nccwpck_require__, 7269));
         agent = new ProxyAgent();
     }
     catch {
